@@ -1,0 +1,93 @@
+# main.py
+import logging
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
+from aiogram.utils import executor
+import sqlite3
+import asyncio
+
+# =======================
+# CONFIG (edit this part)
+# =======================
+BOT_TOKEN = "PASTE_YOUR_BOT_TOKEN_HERE"  # Replace with your bot token
+
+POINTS_PER_AD = 1
+REFERRAL_BONUS = 5
+MIN_WITHDRAW = 100
+
+# =======================
+# Logging
+# =======================
+logging.basicConfig(level=logging.INFO)
+
+# Initialize bot
+bot = Bot(token=BOT_TOKEN)
+dp = Dispatcher(bot)
+
+# =======================
+# Database init
+# =======================
+conn = sqlite3.connect("bot.db")
+cursor = conn.cursor()
+
+cursor.execute("""CREATE TABLE IF NOT EXISTS users (
+    user_id INTEGER PRIMARY KEY,
+    points INTEGER DEFAULT 0,
+    referral TEXT
+)""")
+conn.commit()
+
+# =======================
+# Keyboards
+# =======================
+main_menu = ReplyKeyboardMarkup(resize_keyboard=True)
+main_menu.add(KeyboardButton("🏠 Home"), KeyboardButton("📝 Tasks"))
+main_menu.add(KeyboardButton("💰 Wallet"), KeyboardButton("👤 Profile"))
+
+# =======================
+# Handlers
+# =======================
+@dp.message_handler(commands=["start"])
+async def start_command(message: types.Message):
+    user_id = message.from_user.id
+    cursor.execute("INSERT OR IGNORE INTO users (user_id, points) VALUES (?, ?)", (user_id, 0))
+    conn.commit()
+
+    await message.answer(
+        "🎉 Welcome to Ads Task Bot!\n\n👉 From here you can earn by watching ads.",
+        reply_markup=main_menu
+    )
+
+@dp.message_handler(lambda msg: msg.text == "🏠 Home")
+async def home(message: types.Message):
+    await message.answer("📌 Dashboard\n\nChoose an option below 👇", reply_markup=main_menu)
+
+@dp.message_handler(lambda msg: msg.text == "📝 Tasks")
+async def tasks(message: types.Message):
+    await message.answer("📢 Watch this ad for 15 sec to earn 1 point...")
+    await asyncio.sleep(15)
+
+    cursor.execute("UPDATE users SET points = points + ? WHERE user_id = ?", (POINTS_PER_AD, message.from_user.id))
+    conn.commit()
+
+    await message.answer("✅ You earned 1 point!")
+
+@dp.message_handler(lambda msg: msg.text == "💰 Wallet")
+async def wallet(message: types.Message):
+    cursor.execute("SELECT points FROM users WHERE user_id = ?", (message.from_user.id,))
+    points = cursor.fetchone()[0]
+
+    await message.answer(f"💰 Your Balance: {points} Points\n\n{MIN_WITHDRAW} Points = 1 Withdraw Available")
+
+@dp.message_handler(lambda msg: msg.text == "👤 Profile")
+async def profile(message: types.Message):
+    cursor.execute("SELECT points FROM users WHERE user_id = ?", (message.from_user.id,))
+    points = cursor.fetchone()[0]
+
+    await message.answer(f"👤 User ID: {message.from_user.id}\n⭐ Points: {points}")
+
+# =======================
+# Main
+# =======================
+if __name__ == "__main__":
+    executor.start_polling(dp, skip_updates=True)
